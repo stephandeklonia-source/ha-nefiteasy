@@ -16,10 +16,12 @@ from homeassistant.components.climate.const import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from slixmpp.xmlstream.xmlstream import NotConnectedError
 
-from . import NefitEasy
+from . import UI_STATUS_URL, NefitEasy
 from .const import (
     CONF_MAX_TEMP,
     CONF_MIN_TEMP,
@@ -164,23 +166,37 @@ class NefitThermostat(CoordinatorEntity, ClimateEntity):
         else:
             new_mode = "manual"
 
-        self._client.nefit.set_usermode(new_mode)
-        await asyncio.wait_for(
-            self._client.nefit.xmppclient.message_event.wait(), timeout=9
-        )
-        self._client.nefit.xmppclient.message_event.clear()
+        await self._async_put_and_wait(self._client.nefit.set_usermode, new_mode)
 
-        self._client.nefit.get("/ecus/rrc/uiStatus")
+        self._client.send_get(UI_STATUS_URL)
         await self._client.update_ui_status_later(2)
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
         """Set new target temperature."""
         temperature = kwargs.get(ATTR_TEMPERATURE)
         _LOGGER.debug("set_temperature called (temperature=%s)", temperature)
-        self._client.nefit.set_temperature(temperature)
-        await asyncio.wait_for(
-            self._client.nefit.xmppclient.message_event.wait(), timeout=9
-        )
-        self._client.nefit.xmppclient.message_event.clear()
+        await self._async_put_and_wait(self._client.nefit.set_temperature, temperature)
 
-        self._client.nefit.get("/ecus/rrc/uiStatus")
+        self._client.send_get(UI_STATUS_URL)
+
+    async def _async_put_and_wait(self, func: Any, value: Any) -> None:
+        """Send a change to the thermostat and wait for its acknowledgement."""
+        message_event = self._client.nefit.xmppclient.message_event
+        # Clear first, so a message received earlier does not count as the
+        # acknowledgement of this change.
+        message_event.clear()
+        try:
+            func(value)
+        except NotConnectedError as ex:
+            raise HomeAssistantError(
+                "Not connected to the Nefit Easy, try again later"
+            ) from ex
+
+        try:
+            await asyncio.wait_for(message_event.wait(), timeout=9)
+        except asyncio.TimeoutError:
+            # The change has been sent; the Bosch cloud is just slow to
+            # confirm it. The uiStatus refresh will show the real state.
+            _LOGGER.warning("No acknowledgement from Nefit Easy for %s", value)
+        else:
+            message_event.clear()

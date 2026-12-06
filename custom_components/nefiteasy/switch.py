@@ -110,7 +110,7 @@ class NefitSwitch(NefitEntity, SwitchEntity):
         """Turn the entity on."""
         self._client.nefit.put_value(self.get_endpoint(), self._on_value)
 
-        self._client.nefit.get(self.get_endpoint())
+        self._client.send_get(self.get_endpoint())
 
         _LOGGER.debug(
             "Switch Nefit %s to %s, endpoint=%s.",
@@ -123,7 +123,7 @@ class NefitSwitch(NefitEntity, SwitchEntity):
         """Turn the entity off."""
         self._client.nefit.put_value(self.get_endpoint(), self._off_value)
 
-        self._client.nefit.get(self.get_endpoint())
+        self._client.send_get(self.get_endpoint())
 
         _LOGGER.debug(
             "Switch Nefit %s to %s, endpoint=%s.",

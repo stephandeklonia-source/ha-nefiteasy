@@ -227,10 +227,12 @@ class ClientMock:
     def set_usermode(self, mode):
         """Set user mode."""
         self.data["/ecus/rrc/uiStatus"]["value"]["UMD"] = mode
+        self.xmppclient.message_event.set()
 
     def set_temperature(self, temperature):
         """Set temperature."""
         self.data["/ecus/rrc/uiStatus"]["value"]["TSP"] = temperature
+        self.xmppclient.message_event.set()
 
     def put_value(self, path, value):
         """Set a value."""
